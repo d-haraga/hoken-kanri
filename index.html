@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>保険収支管理 v2</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<div id="app">
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span>🏥</span>
+        <span>保険収支管理</span>
+      </div>
+      <nav class="nav-tabs">
+        <button class="nav-tab active" data-tab="dashboard" onclick="switchTab('dashboard')">
+          <span class="tab-icon">📊</span><span class="tab-label">ダッシュボード</span>
+        </button>
+        <button class="nav-tab" data-tab="cases" onclick="switchTab('cases')">
+          <span class="tab-icon">📋</span><span class="tab-label">案件・受診記録</span>
+        </button>
+        <button class="nav-tab" data-tab="insurance" onclick="switchTab('insurance')">
+          <span class="tab-icon">🛡️</span><span class="tab-label">保険・費用管理</span>
+        </button>
+        <button class="nav-tab" data-tab="simulator" onclick="switchTab('simulator')">
+          <span class="tab-icon">🔮</span><span class="tab-label">シミュレーター</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <div id="tab-dashboard" class="tab-panel active"></div>
+    <div id="tab-cases"     class="tab-panel"></div>
+    <div id="tab-insurance" class="tab-panel"></div>
+    <div id="tab-simulator" class="tab-panel"></div>
+  </main>
+</div>
+
+<!-- ===== 確認ダイアログ ===== -->
+<div id="modal-confirm" class="modal-overlay" style="display:none">
+  <div class="modal" style="max-width:400px">
+    <div class="modal-header">
+      <h3>確認</h3>
+      <button class="modal-close" onclick="closeModal('modal-confirm')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p id="confirm-message" style="font-size:14px;line-height:1.7;color:var(--gray-700)"></p>
+    </div>
+    <div class="modal-body" style="padding-top:0">
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button class="btn btn-secondary" onclick="closeModal('modal-confirm')">キャンセル</button>
+        <button class="btn btn-danger" id="confirm-ok-btn">削除する</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 保険契約モーダル ===== -->
+<div id="modal-insurance" class="modal-overlay" style="display:none">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <h3 id="modal-insurance-title">保険契約を追加</h3>
+      <button class="modal-close" onclick="closeModal('modal-insurance')">&times;</button>
+    </div>
+    <form id="form-insurance" class="modal-body" onsubmit="submitInsurance(event)">
+      <div class="form-grid-2">
+        <div class="form-group">
+          <label class="form-label required">保険会社名</label>
+          <input type="text" id="ins-companyName" class="form-input" required placeholder="例：〇〇損保">
+        </div>
+        <div class="form-group">
+          <label class="form-label required">保険種別</label>
+          <select id="ins-insuranceType" class="form-input" required>
+            <option value="">選択してください</option>
+            <option value="傷害">傷害</option>
+            <option value="医療">医療</option>
+            <option value="生命">生命</option>
+            <option value="その他">その他</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">保険会社URL（任意・空欄でGoogle検索リンクを自動生成）</label>
+        <input type="url" id="ins-companyUrl" class="form-input" placeholder="https://...">
+      </div>
+      <div class="form-grid-2">
+        <div class="form-group">
+          <label class="form-label required">契約開始日</label>
+          <input type="date" id="ins-contractStart" class="form-input" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label required">契約終了日</label>
+          <input type="date" id="ins-contractEnd" class="form-input" required>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label required">支払い方法</label>
+        <div class="toggle-group">
+          <button type="button" class="toggle-btn active" data-value="annual" onclick="setToggleIns('annual',this)">年払い</button>
+          <button type="button" class="toggle-btn" data-value="monthly" onclick="setToggleIns('monthly',this)">月払い</button>
+        </div>
+        <input type="hidden" id="ins-paymentType" value="annual">
+      </div>
+      <div class="form-group" id="ins-paymentMonth-group">
+        <label class="form-label">保険料支払い月（年払いの場合）</label>
+        <select id="ins-paymentMonth" class="form-input">
+          <option value="1">1月</option><option value="2">2月</option><option value="3">3月</option>
+          <option value="4">4月</option><option value="5">5月</option><option value="6">6月</option>
+          <option value="7">7月</option><option value="8">8月</option><option value="9">9月</option>
+          <option value="10">10月</option><option value="11">11月</option><option value="12">12月</option>
+        </select>
+      </div>
+      <div class="form-grid-2">
+        <div class="form-group">
+          <label class="form-label required">1口あたり保険料（円）</label>
+          <input type="number" id="ins-premiumPerUnit" class="form-input" required min="0" placeholder="5000" oninput="updateInsuranceCalc()">
+        </div>
+        <div class="form-group">
+          <label class="form-label required">加入口数</label>
+          <input type="number" id="ins-units" class="form-input" required min="1" placeholder="3" oninput="updateInsuranceCalc()">
+        </div>
+      </div>
+      <div class="calc-preview" id="ins-premium-preview" style="display:none"></div>
+      <div class="form-grid-2">
+        <div class="form-group">
+          <label class="form-label required">補償種別</label>
+          <select id="ins-coverageType" class="form-input" required>
+            <option value="">選択してください</option>
+            <option value="通院日額">通院日額</option>
+            <option value="入院日額">入院日額</option>
+            <option value="手術">手術</option>
+            <option value="その他">その他</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label required">1口あたり補償額（円）</label>
+          <input type="number" id="ins-coveragePerUnit" class="form-input" required min="0" placeholder="1500" oninput="updateInsuranceCalc()">
+        </div>
+      </div>
+      <div class="calc-preview" id="ins-coverage-preview" style="display:none"></div>
+      <div class="form-group">
+        <label class="form-label">メモ（任意）</label>
+        <textarea id="ins-memo" class="form-input form-textarea" placeholder="補足事項があれば..."></textarea>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="closeModal('modal-insurance')">キャンセル</button>
+        <button type="submit" class="btn btn-primary">保存</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ===== 案件モーダル ===== -->
+<div id="modal-case" class="modal-overlay" style="display:none">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="modal-case-title">案件を追加</h3>
+      <button class="modal-close" onclick="closeModal('modal-case')">&times;</button>
+    </div>
+    <form id="form-case" class="modal-body" onsubmit="submitCase(event)">
+      <div class="form-grid-2">
+        <div class="form-group">
+          <label class="form-label required">傷病名</label>
+          <input type="text" id="case-name" class="form-input" required placeholder="例：左肩捻挫">
+        </div>
+        <div class="form-group">
+          <label class="form-label required">発症日</label>
+          <input type="date" id="case-onsetDate" class="form-input" required>
+        </div>
+      </div>
+      <div class="form-grid-2">
+        <div class="form-group">
+          <label class="form-label">発症場所（Where）</label>
+          <input type="text" id="case-where" class="form-input" placeholder="例：スポーツジム">
+        </div>
+        <div class="form-group">
+          <label class="form-label">活動内容（What）</label>
+          <input type="text" id="case-what" class="form-input" placeholder="例：バスケットボール">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">受傷状況（How）</label>
+        <textarea id="case-how" class="form-input form-textarea" placeholder="受傷した状況を詳しく..."></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label required">ステータス</label>
+        <div class="toggle-group" id="case-status-toggle">
+          <button type="button" class="toggle-btn active" data-value="active" onclick="setToggleCase('active',this)">治療中</button>
+          <button type="button" class="toggle-btn" data-value="closed" onclick="setToggleCase('closed',this)">完了</button>
+        </div>
+        <input type="hidden" id="case-status" value="active">
+      </div>
+      <div class="form-group" id="case-closedDate-group" style="display:none">
+        <label class="form-label">終了日・請求完了日</label>
+        <input type="date" id="case-closedDate" class="form-input">
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="closeModal('modal-case')">キャンセル</button>
+        <button type="submit" class="btn btn-primary">保存</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ===== 受診記録モーダル ===== -->
+<div id="modal-visit" class="modal-overlay" style="display:none">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <h3 id="modal-visit-title">受診を追加</h3>
+      <button class="modal-close" onclick="closeModal('modal-visit')">&times;</button>
+    </div>
+    <form id="form-visit" class="modal-body" onsubmit="submitVisit(event)">
+      <input type="hidden" id="visit-editingId">
+      <input type="hidden" id="visit-caseId">
+
+      <div id="visit-autofill-notice" class="autofill-notice" style="display:none"></div>
+
+      <div class="form-grid-2">
+        <div class="form-group">
+          <label class="form-label required">受診日</label>
+          <input type="date" id="visit-visitDate" class="form-input" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label required">医療機関</label>
+          <select id="visit-clinicId" class="form-input" required onchange="onClinicChange()">
+            <option value="">選択してください</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label required">診療区分</label>
+        <div class="toggle-group" id="visit-diagnosisType-toggle">
+          <button type="button" class="toggle-btn active" data-value="hoken" onclick="setToggleVisit('visit-diagnosisType','hoken',this)">保険診療</button>
+          <button type="button" class="toggle-btn" data-value="jiyu" onclick="setToggleVisit('visit-diagnosisType','jiyu',this)">自由診療</button>
+          <button type="button" class="toggle-btn" data-value="both" onclick="setToggleVisit('visit-diagnosisType','both',this)">保険＋自由</button>
+        </div>
+        <input type="hidden" id="visit-diagnosisType" value="hoken">
+      </div>
+
+      <!-- 保険診療セクション -->
+      <div id="visit-hoken-section">
+        <div class="form-group">
+          <label class="form-label">【今日の支払い】窓口支払実費・合計（円）</label>
+          <input type="number" id="visit-hokenFeeTotal" class="form-input" min="0" placeholder="0" oninput="onHokenTotalInput()">
+        </div>
+        <div class="form-group">
+          <button type="button" style="font-size:12px;color:var(--primary);background:none;border:none;cursor:pointer;padding:0" id="hoken-breakdown-toggle-btn" onclick="toggleHokenBreakdown()">▶ 健康保険分 / 保険外分を内訳入力（任意）</button>
+        </div>
+        <div id="visit-hoken-breakdown" style="display:none" class="hoken-breakdown-section">
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label" style="font-size:11px">健康保険分（円）</label>
+              <input type="number" id="visit-hokenFeeInsured" class="form-input" min="0" placeholder="0" oninput="onHokenBreakdownInput()">
+            </div>
+            <div class="form-group">
+              <label class="form-label" style="font-size:11px">健康保険外分（円）</label>
+              <input type="number" id="visit-hokenFeeNonInsured" class="form-input" min="0" placeholder="0" oninput="onHokenBreakdownInput()">
+            </div>
+          </div>
+          <div id="visit-hoken-breakdown-notice" class="breakdown-notice" style="display:none">内訳の合計を「窓口支払実費・合計」に反映しました</div>
+        </div>
+      </div>
+
+      <!-- 自由診療セクション -->
+      <div id="visit-jiyu-section" style="display:none">
+        <div class="form-group">
+          <label class="form-label">【前払い済みの消化】回数券 / 当日支払い</label>
+          <div class="toggle-group" id="visit-jiyuType-toggle">
+            <button type="button" class="toggle-btn active" data-value="direct" onclick="setToggleVisit('visit-jiyuPaymentType','direct',this)">当日支払い</button>
+            <button type="button" class="toggle-btn" data-value="ticket" onclick="setToggleVisit('visit-jiyuPaymentType','ticket',this)">回数券</button>
+          </div>
+          <input type="hidden" id="visit-jiyuPaymentType" value="direct">
+        </div>
+        <div id="visit-jiyu-direct">
+          <div class="form-group">
+            <label class="form-label">自由診療 当日支払額（円）</label>
+            <input type="number" id="visit-jiyuDirectFee" class="form-input" min="0" placeholder="0">
+          </div>
+        </div>
+        <div id="visit-jiyu-ticket" style="display:none">
+          <div class="form-group">
+            <label class="form-label">使用する回数券</label>
+            <select id="visit-ticketId" class="form-input">
+              <option value="">使用しない</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- 請求する保険 -->
+      <div class="form-group">
+        <label class="form-label">給付を請求する保険（複数選択可）</label>
+        <div id="visit-claimed-insurances"></div>
+        <div class="expected-benefit-row">
+          <span>給付見込額合計</span>
+          <strong id="visit-expected-benefit" style="color:var(--success)">¥0</strong>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">メモ（任意）</label>
+        <input type="text" id="visit-memo" class="form-input" placeholder="自由記述">
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="closeModal('modal-visit')">キャンセル</button>
+        <button type="submit" class="btn btn-primary">保存</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ===== 医療機関モーダル ===== -->
+<div id="modal-clinic" class="modal-overlay" style="display:none">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="modal-clinic-title">医療機関等を追加</h3>
+      <button class="modal-close" onclick="closeModal('modal-clinic')">&times;</button>
+    </div>
+    <form id="form-clinic" class="modal-body" onsubmit="submitClinic(event)">
+      <div class="form-group">
+        <label class="form-label required">医療機関名</label>
+        <input type="text" id="clinic-name" class="form-input" required placeholder="例：〇〇整骨院">
+      </div>
+      <div class="form-group">
+        <label class="form-label">公式HP URL（任意）</label>
+        <input type="url" id="clinic-officialUrl" class="form-input" placeholder="https://...">
+      </div>
+      <div class="form-group">
+        <label class="form-label">GoogleマップURL（任意・空欄で自動生成）</label>
+        <input type="url" id="clinic-mapUrl" class="form-input" placeholder="https://maps.google.com/...">
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="closeModal('modal-clinic')">キャンセル</button>
+        <button type="submit" class="btn btn-primary">保存</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ===== 回数券モーダル ===== -->
+<div id="modal-ticket" class="modal-overlay" style="display:none">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="modal-ticket-title">回数券を追加</h3>
+      <button class="modal-close" onclick="closeModal('modal-ticket')">&times;</button>
+    </div>
+    <form id="form-ticket" class="modal-body" onsubmit="submitTicket(event)">
+      <div class="form-group">
+        <label class="form-label required">回数券名</label>
+        <input type="text" id="ticket-name" class="form-input" required placeholder="例：〇〇院 回数券10回">
+      </div>
+      <div class="form-group">
+        <label class="form-label required">購入先医療機関</label>
+        <select id="ticket-clinicId" class="form-input" required>
+          <option value="">選択してください</option>
+        </select>
+      </div>
+      <div class="form-grid-2">
+        <div class="form-group">
+          <label class="form-label required">購入日</label>
+          <input type="date" id="ticket-purchaseDate" class="form-input" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">有効期限（任意）</label>
+          <input type="date" id="ticket-expiryDate" class="form-input">
+        </div>
+      </div>
+      <div class="form-grid-2">
+        <div class="form-group">
+          <label class="form-label required">総回数</label>
+          <input type="number" id="ticket-totalSessions" class="form-input" required min="1" placeholder="10" oninput="updateTicketCalc()">
+        </div>
+        <div class="form-group">
+          <label class="form-label required">購入総額（円）</label>
+          <input type="number" id="ticket-totalAmount" class="form-input" required min="0" placeholder="30000" oninput="updateTicketCalc()">
+        </div>
+      </div>
+      <div class="calc-preview" id="ticket-price-preview" style="display:none"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="closeModal('modal-ticket')">キャンセル</button>
+        <button type="submit" class="btn btn-primary">保存</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ===== Scripts ===== -->
+<script src="js/store.js"></script>
+<script src="js/utils.js"></script>
+<script src="js/calculations.js"></script>
+<script src="js/tab-dashboard.js"></script>
+<script src="js/tab-cases.js"></script>
+<script src="js/tab-insurance.js"></script>
+<script src="js/tab-simulator.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
